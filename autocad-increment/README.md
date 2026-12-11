@@ -47,6 +47,22 @@ When you finish, the **start value moves on to the next value**, so the next run
 
 Only the **right-most** run of matching characters is incremented. Everything else, such as `P-` in `P-01`, stays as it is. A negative increment counts down. The command stops before going below zero.
 
+## Seeing what will happen
+
+The bottom of the `INCR` dialog has a **What will happen** box. It updates as you change any setting and shows two lines:
+
+- **How**: what you will click (points, a starting text, texts in order, or a window).
+- **Result**: an example built from your actual start value, increment, prefix, suffix, separator and action, e.g. `"V-12 PUMP" becomes "V-1 PUMP", the next one "V-2 PUMP"`.
+
+Every command prints the same two lines at the command line when it starts. The prompt then names the exact value the next object will get, e.g. `Insertion point for "P3" [Settings/Divide/Measure/Undo] <exit>:`.
+
+To work faster:
+
+- The cursor starts in **Start value**.
+- Pressing Enter in any field is the same as OK.
+- Settings you can't use with the chosen function are greyed out.
+- The next run continues from where you stopped.
+
 ## How the dialog maps to your screenshots
 
 DCL has no tabs, so the four tabs are laid out side by side. The parts that don't apply to the chosen function are greyed out:
@@ -54,7 +70,7 @@ DCL has no tabs, so the four tabs are laid out side by side. The parts that don'
 - **Attribute tab** → *Block (INCATT)* and *Inserting*
 - **Text tab** → *Text properties (INCTXT)* and *Inserting*
 - **Selection tab** → *Target objects* and *Action*. Use `INCADD`, or `INCSEL` to renumber.
-- **Auto tab** → *Target objects*, *Action* and *Sorting*. Use `INCAUTO`.
+- **Auto tab** → *Target objects*, *Action* and *Sorting* (Top to bottom, Left to right, …). Use `INCAUTO`.
 
 Objects whose first sort key differs by less than half the text height count as the same row or column, so slightly misaligned text still sorts correctly.
 

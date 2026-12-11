@@ -47,7 +47,7 @@
     ("t_text" . "1") ("t_mtext" . "1") ("t_block" . "1")
     ("selblock" . "") ("seltag" . "") ("copyprops" . "0") ("sufown" . "0")
     ("action" . "a_replace")
-    ("order1" . "Y Descending") ("order2" . "X Ascending") ("coords" . "WCS"))
+    ("order1" . "Top to bottom") ("order2" . "Left to right") ("coords" . "WCS"))
 )
 
 (setq *inc:justs*
@@ -57,7 +57,7 @@
     ("Bottom left" 0 1) ("Bottom center" 1 1) ("Bottom right" 2 1))
 )
 
-(setq *inc:orders* '("X Ascending" "X Descending" "Y Ascending" "Y Descending"))
+(setq *inc:orders* '("Top to bottom" "Left to right" "Bottom to top" "Right to left"))
 
 (setq *inc:funcs* '("inctxt" "incatt" "incsuf" "incsel" "incadd" "incauto"))
 
@@ -329,11 +329,80 @@
   )
 )
 
-(defun inc:showcfg ()
-  (princ (strcat "\nIncrement settings: type=" (inc:typestr)
-                 "  start=" (inc:get "start") "  step=" (inc:get "step")
-                 "  prefix=\"" (inc:get "prefix") "\"  suffix=\"" (inc:get "suffix") "\""
-                 "  (use the Settings option to change)"))
+(defun inc:q (s) (strcat "\"" s "\""))
+
+;; A sample object text that shows the effect of the current value type
+(defun inc:sample (f / d u l)
+  (setq d (inc:on "digit") u (inc:on "upper") l (inc:on "lower"))
+  (cond
+    ((inc:on "roman") "Part IV")
+    ((inc:on "hex") "ADDR 0F")
+    ((and d (not u) (not l)) (if (= f "incsel") "V-12 PUMP" "DWG-9"))
+    (d "ROOM 12")
+    ((and l (not u)) "Room b")
+    (T "Room B")
+  )
+)
+
+;; One line: what the user does
+(defun inc:howto (f)
+  (cdr (assoc (if (and (= f "incsuf") (inc:on "sufown")) "incsufown" f)
+    '(("inctxt"    . "How: click points to place new text, or choose Divide/Measure to follow a curve. Enter = done.")
+      ("incatt"    . "How: click points to insert the block; the value goes into the chosen attribute. Enter = done.")
+      ("incsuf"    . "How: pick a starting text, then pick the texts to fill in, in order. Enter = done.")
+      ("incsufown" . "How: pick texts (or Window); the value at the end of each one goes up by the increment.")
+      ("incsel"    . "How: pick texts in order (or Window); the value inside each is replaced, the rest is kept.")
+      ("incadd"    . "How: pick texts in order (or Window); the value is added as set under Action.")
+      ("incauto"   . "How: select objects with a window; they are numbered in the Sorting order.")))
+  )
+)
+
+;; One line: what the objects will look like, using the current settings
+(defun inc:example (f / st s v1 v2)
+  (setq st (atoi (inc:get "step")))
+  (cond
+    ((= f "incsuf")
+      (setq s (inc:sample f) v1 (inc:next s st))
+      (cond
+        ((null v1) "Result: nothing to increment with this value type")
+        ((inc:on "sufown")
+          (strcat "Result: " (inc:q s) " becomes " (inc:q v1) " (each object counts from its own value)"))
+        (T
+          (setq v2 (inc:next v1 st))
+          (strcat "Result: first pick " (inc:q s) ", the next picks become " (inc:q v1)
+                  (if v2 (strcat ", " (inc:q v2)) "") " ...")
+        )
+      )
+    )
+    ((not (setq v1 (inc:startval))) "Result: the start value has nothing to increment with this value type")
+    (T
+      (setq v2 (inc:next v1 st))
+      (cond
+        ((member f '("inctxt" "incatt"))
+          (strcat "Result: new " (if (= f "inctxt") "texts" "attributes") " read " (inc:q (inc:fmt v1))
+                  (if v2 (strcat ", " (inc:q (inc:fmt v2))) "") " ..."))
+        ((= f "incsel")
+          (setq s (inc:sample f))
+          (strcat "Result: " (inc:q s) " becomes " (inc:q (inc:replacerun s v1))
+                  (if v2 (strcat ", the next one " (inc:q (inc:replacerun s v2))) "") " ..."))
+        (T
+          (setq s "TEXT")
+          (strcat "Result: " (inc:q s) " becomes " (inc:q (inc:addtext s (inc:fmt v1)))
+                  (if v2 (strcat ", the next one " (inc:q (inc:addtext s (inc:fmt v2)))) "") " ..."
+                  (if (= f "incauto") (strcat "  (" (inc:get "order1") ", then " (inc:get "order2") ")") "")))
+      )
+    )
+  )
+)
+
+(defun inc:showcfg (f)
+  (princ (strcat "\nValue type: " (inc:typestr) "   Increment: " (inc:get "step")
+                 (if (and (= f "incsuf")) ""
+                   (strcat "   Start: " (inc:get "start")
+                           (if (/= (inc:get "prefix") "") (strcat "   Prefix: " (inc:q (inc:get "prefix"))) "")
+                           (if (/= (inc:get "suffix") "") (strcat "   Suffix: " (inc:q (inc:get "suffix"))) "")))))
+  (princ (strcat "\n" (inc:howto f)))
+  (princ (strcat "\n" (inc:example f) "   (type S to change Settings)"))
   (princ)
 )
 
@@ -580,9 +649,9 @@
 
 (defun inc:key (p o)
   (cond
-    ((= o "X Ascending") (car p))
-    ((= o "X Descending") (- (car p)))
-    ((= o "Y Ascending") (cadr p))
+    ((member o '("Left to right" "X Ascending")) (car p))
+    ((member o '("Right to left" "X Descending")) (- (car p)))
+    ((member o '("Bottom to top" "Y Ascending")) (cadr p))
     (T (- (cadr p)))
   )
 )
@@ -723,7 +792,7 @@
     (progn (princ "\nThe start value has nothing to increment for the chosen value type.") (exit))
   )
   (setq step (atoi (inc:get "step")) mode (inc:get "insmode"))
-  (inc:showcfg)
+  (inc:showcfg func)
   (while (and val mode)
     (if (= mode "point")
       (progn
@@ -835,7 +904,7 @@
   (if (not (or (inc:on "t_text") (inc:on "t_mtext") (inc:on "t_block")))
     (progn (princ "\nNo target object type (Text / Mtext / Block) is enabled.") (exit))
   )
-  (inc:showcfg)
+  (inc:showcfg func)
   (cond
     (own)
     ((= func "incsuf") (setq val (inc:askseed)))
@@ -943,16 +1012,16 @@
 )
 
 (defun inc:ord->kw (o)
-  (cdr (assoc o '(("X Ascending" . "LR") ("X Descending" . "RL") ("Y Ascending" . "BT") ("Y Descending" . "TB"))))
+  (cond ((cdr (assoc o '(("Left to right" . "LR") ("Right to left" . "RL") ("Bottom to top" . "BT") ("Top to bottom" . "TB"))))) ("TB"))
 )
 
 (defun inc:kw->ord (k)
-  (cdr (assoc k '(("LR" . "X Ascending") ("RL" . "X Descending") ("BT" . "Y Ascending") ("TB" . "Y Descending"))))
+  (cdr (assoc k '(("LR" . "Left to right") ("RL" . "Right to left") ("BT" . "Bottom to top") ("TB" . "Top to bottom"))))
 )
 
 (defun inc:clisettings (lock / k s r done)
   (while (not done)
-    (inc:showcfg)
+    (inc:showcfg (cond (lock) ((inc:get "func"))))
     (initget "Type Start Increment Prefix sUffix sEparator teXt Block Mode Objects Action soRt")
     (setq k (getkword "\nSettings [Type/Start/Increment/Prefix/sUffix/sEparator/teXt/Block/Mode/Objects/Action/soRt] <done>: "))
     (cond
@@ -1052,7 +1121,7 @@
       )
       ((= k "soRt")
         (initget "LR RL BT TB")
-        (if (setq r (getkword (strcat "\nOrder by [LR=left-right/RL/BT=bottom-top/TB] <" (inc:ord->kw (inc:get "order1")) ">: ")))
+        (if (setq r (getkword (strcat "\nNumber in order [LR=left to right/RL=right to left/BT=bottom to top/TB=top to bottom] <" (inc:ord->kw (inc:get "order1")) ">: ")))
           (inc:put "order1" (inc:kw->ord r)))
         (initget "LR RL BT TB")
         (if (setq r (getkword (strcat "\nThen by [LR/RL/BT/TB] <" (inc:ord->kw (inc:get "order2")) ">: ")))
@@ -1072,7 +1141,7 @@
 
 (setq *inc:dcl*
   '("inc_dlg : dialog {"
-    "  label = \"Increment\";"
+    "  label = \"Increment\"; initial_focus = \"start\";"
     "  : row {"
     "    : column {"
     "      : boxed_radio_column {"
@@ -1094,12 +1163,11 @@
     "      }"
     "      : boxed_column {"
     "        label = \"Parameters\";"
-    "        : edit_box { key = \"start\";  label = \"Start value\"; edit_width = 14; }"
-    "        : edit_box { key = \"step\";   label = \"Increment\";   edit_width = 14; }"
-    "        : edit_box { key = \"sep\";    label = \"Separator\";   edit_width = 14; }"
-    "        : edit_box { key = \"prefix\"; label = \"Prefix\";      edit_width = 14; }"
-    "        : edit_box { key = \"suffix\"; label = \"Suffix\";      edit_width = 14; }"
-    "        : text { key = \"preview\"; label = \"\"; width = 36; }"
+    "        : edit_box { key = \"start\";  label = \"Start value\"; edit_width = 14; allow_accept = true; }"
+    "        : edit_box { key = \"step\";   label = \"Increment (+/-)\"; edit_width = 14; allow_accept = true; }"
+    "        : edit_box { key = \"sep\";    label = \"Separator\";   edit_width = 14; allow_accept = true; }"
+    "        : edit_box { key = \"prefix\"; label = \"Prefix\";      edit_width = 14; allow_accept = true; }"
+    "        : edit_box { key = \"suffix\"; label = \"Suffix\";      edit_width = 14; allow_accept = true; }"
     "      }"
     "    }"
     "    : column {"
@@ -1107,8 +1175,8 @@
     "        label = \"Text properties (INCTXT)\";"
     "        : popup_list { key = \"style\";  label = \"Style\";         edit_width = 20; }"
     "        : popup_list { key = \"just\";   label = \"Justification\"; edit_width = 20; }"
-    "        : edit_box   { key = \"height\"; label = \"Height\";        edit_width = 10; }"
-    "        : edit_box   { key = \"trot\";   label = \"Rotation\";      edit_width = 10; }"
+    "        : edit_box   { key = \"height\"; label = \"Height\";        edit_width = 10; allow_accept = true; }"
+    "        : edit_box   { key = \"trot\";   label = \"Rotation\";      edit_width = 10; allow_accept = true; }"
     "      }"
     "      : boxed_column {"
     "        label = \"Block (INCATT)\";"
@@ -1118,8 +1186,8 @@
     "        }"
     "        : popup_list { key = \"block\"; label = \"Name\";         edit_width = 20; }"
     "        : popup_list { key = \"tag\";   label = \"Tag\";          edit_width = 20; }"
-    "        : edit_box   { key = \"scale\"; label = \"Global scale\"; edit_width = 10; }"
-    "        : edit_box   { key = \"brot\";  label = \"Rotation\";     edit_width = 10; }"
+    "        : edit_box   { key = \"scale\"; label = \"Global scale\"; edit_width = 10; allow_accept = true; }"
+    "        : edit_box   { key = \"brot\";  label = \"Rotation\";     edit_width = 10; allow_accept = true; }"
     "      }"
     "      : boxed_radio_column {"
     "        label = \"Inserting (INCTXT / INCATT)\"; key = \"insmode\";"
@@ -1139,7 +1207,7 @@
     "        : popup_list { key = \"selblock\"; label = \"Block\"; edit_width = 20; }"
     "        : popup_list { key = \"seltag\";   label = \"Tag\";   edit_width = 20; }"
     "        : toggle { key = \"copyprops\"; label = \"Copy properties of first object\"; }"
-    "        : toggle { key = \"sufown\"; label = \"INCSUF: each object adds to its own value\"; }"
+    "        : toggle { key = \"sufown\"; label = \"INCSUF: add to each object's own value\"; }"
     "      }"
     "      : boxed_radio_column {"
     "        label = \"Action (INCADD / INCAUTO)\"; key = \"action\";"
@@ -1149,11 +1217,16 @@
     "      }"
     "      : boxed_column {"
     "        label = \"Sorting (Window / INCAUTO)\";"
-    "        : popup_list { key = \"order1\"; label = \"Order by\";     edit_width = 15; }"
-    "        : popup_list { key = \"order2\"; label = \"Then by\";      edit_width = 15; }"
+    "        : popup_list { key = \"order1\"; label = \"Order by\";     edit_width = 16; }"
+    "        : popup_list { key = \"order2\"; label = \"Then by\";      edit_width = 16; }"
     "        : popup_list { key = \"coords\"; label = \"According to\"; edit_width = 8; }"
     "      }"
     "    }"
+    "  }"
+    "  : boxed_column {"
+    "    label = \"What will happen\";"
+    "    : text { key = \"howto\";   label = \"\"; width = 110; }"
+    "    : text { key = \"preview\"; label = \"\"; width = 110; }"
     "  }"
     "  ok_cancel;"
     "  errtile;"
@@ -1204,18 +1277,11 @@
   tags
 )
 
-(defun inc:dcl-preview (/ v l i)
+(defun inc:dcl-preview (/ f)
   (inc:dcl-save)
-  (if (setq v (inc:startval))
-    (progn
-      (setq l (list (inc:fmt v)) i 0)
-      (while (and (< i 3) (setq v (inc:next v (atoi (inc:get "step")))))
-        (setq l (cons (inc:fmt v) l) i (1+ i))
-      )
-      (set_tile "preview" (strcat "Preview: " (inc:join (reverse l) ", ") " ..."))
-    )
-    (set_tile "preview" "Preview: start value has nothing to increment")
-  )
+  (setq f (get_tile "func"))
+  (set_tile "howto" (inc:howto f))
+  (set_tile "preview" (inc:example f))
 )
 
 (defun inc:dcl-types ()
@@ -1242,6 +1308,7 @@
   (inc:en '("start") (/= f "incsuf"))
   (inc:en '("prefix" "suffix") (member f '("inctxt" "incatt" "incadd" "incauto")))
   (inc:en '("sep") (and (member f '("incadd" "incauto")) (/= (get_tile "action") "a_replace")))
+  (inc:dcl-preview)
 )
 
 (defun inc:validate (/ f)
@@ -1286,9 +1353,10 @@
   (action_tile "func"     "(inc:dcl-mode)")
   (action_tile "action"   "(inc:dcl-mode)")
   (action_tile "t_block"  "(inc:dcl-mode)")
+  (action_tile "sufown"   "(inc:dcl-mode)")
   (action_tile "roman"    "(if (= $value \"1\") (set_tile \"hex\" \"0\")) (inc:dcl-types)")
   (action_tile "hex"      "(if (= $value \"1\") (set_tile \"roman\" \"0\")) (inc:dcl-types)")
-  (foreach k '("digit" "upper" "lower" "start" "step" "prefix" "suffix")
+  (foreach k '("digit" "upper" "lower" "start" "step" "prefix" "suffix" "sep" "order1" "order2")
     (action_tile k "(inc:dcl-preview)")
   )
   (action_tile "block"    "(setq *inc:Ltag* (inc:dcl-tags \"tag\" (inc:pickval \"block\" *inc:Lblock*) (inc:get \"tag\")))")
