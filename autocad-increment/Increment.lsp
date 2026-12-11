@@ -9,8 +9,9 @@
 ;;;    INCR     Dialog box: choose the function and all settings, then run it
 ;;;    INCTXT   Insert incremented TEXT (point-by-point, divide or measure)
 ;;;    INCATT   Insert a block, writing the incremented value to an attribute
-;;;    INCSUF   Increment the value at the END of each selected text/attribute
-;;;             (A-09 -> A-10, each object by its own value)
+;;;    INCSUF   Pick a starting text (e.g. "Drawing9"), then each text/attribute
+;;;             you pick gets the next value: "Drawing10", "Drawing11"...
+;;;             (option: each object adds the increment to its own value)
 ;;;    INCSEL   Replace the value inside selected texts/attributes with the
 ;;;             running counter, keeping the rest of the text (renumbering)
 ;;;    INCADD   Add the counter as prefix / suffix to selected texts/attributes,
@@ -44,7 +45,7 @@
     ("style" . "Standard") ("just" . "Left") ("height" . "2.5") ("trot" . "0")
     ("insmode" . "point")
     ("t_text" . "1") ("t_mtext" . "1") ("t_block" . "1")
-    ("selblock" . "") ("seltag" . "")
+    ("selblock" . "") ("seltag" . "") ("copyprops" . "0") ("sufown" . "0")
     ("action" . "a_replace")
     ("order1" . "Y Descending") ("order2" . "X Ascending") ("coords" . "WCS"))
 )
@@ -537,7 +538,7 @@
 (defun inc:pick (msg kw / r e done)
   (while (not done)
     (setvar "ERRNO" 0)
-    (initget kw)
+    (if kw (initget kw))
     (setq r (nentsel msg))
     (cond
       ((= (type r) 'STR) (setq done T))
@@ -767,12 +768,48 @@
   (if val (progn (inc:put "start" val) (inc:savecfg)))
 )
 
+;; Refresh a TEXT/MTEXT, or the block that owns an ATTRIB
+(defun inc:upd (e / d)
+  (setq d (entget e))
+  (if (= (cdr (assoc 0 d)) "ATTRIB") (entupd (cdr (assoc 330 d))) (entupd e))
+)
+
+;; Layer, color, height and style of an object (for "Copy properties")
+(defun inc:getprops (d / r)
+  (foreach n '(8 62 40 7) (if (assoc n d) (setq r (cons (assoc n d) r))))
+  (reverse r)
+)
+
+(defun inc:copyprops (e props / d)
+  (setq d (entget e))
+  (foreach p props
+    (setq d (if (assoc (car p) d) (subst p (assoc (car p) d) d) (append d (list p))))
+  )
+  (if (and (not (assoc 62 props)) (assoc 62 d)) (setq d (subst '(62 . 256) (assoc 62 d) d)))
+  (if (entmod d) (inc:upd e))
+)
+
+;; INCSUF: ask for the starting text; returns its next value or exits
+(defun inc:askseed (/ r v)
+  (setq r (inc:pick "\nSelect the starting text/attribute <exit>: " nil))
+  (cond
+    ((null r) (exit))
+    ((not (setq v (inc:next (inc:gettext r) step)))
+      (princ "\nThe starting text has nothing to increment for the chosen value type.")
+      (exit))
+  )
+  (if (inc:on "copyprops") (setq props (inc:getprops (entget r))))
+  v
+)
+
 ;; Apply the current function to one TEXT/MTEXT/ATTRIB
-;; (uses func, val, step, hist and counter of inc:select)
-(defun inc:do1 (e / old new)
-  (setq old (inc:gettext e)
+;; (uses func, own, val, step, hist, props and counter of inc:select)
+(defun inc:do1 (e / d old new)
+  (setq d   (entget e)
+        old (inc:gettext e)
         new (cond
-              ((= func "incsuf") (inc:next old step))
+              (own (inc:next old step))
+              ((= func "incsuf") val)
               ((= func "incsel") (inc:replacerun old val))
               (T (inc:addtext old (inc:fmt val)))
             )
@@ -781,22 +818,30 @@
     ((null new) (princ (strcat "\nNothing to increment in \"" old "\", skipped.")))
     ((not (inc:settext e new)) (princ "\nThe object could not be changed (locked layer?), skipped."))
     (T
-      (setq hist (cons (list e old val) hist))
+      (if (inc:on "copyprops")
+        (if props (inc:copyprops e props) (setq props (inc:getprops d)))
+      )
+      (setq hist (cons (list d val) hist))
       (if counter (setq val (inc:advance val step)))
     )
   )
 )
 
 ;; INCSUF / INCSEL / INCADD / INCAUTO
-(defun inc:select (func / val step counter done r hist)
-  (setq step (atoi (inc:get "step")) counter (/= func "incsuf"))
-  (if (and counter (not (setq val (inc:startval))))
-    (progn (princ "\nThe start value has nothing to increment for the chosen value type.") (exit))
-  )
+(defun inc:select (func / val step own counter done r h hist props)
+  (setq step    (atoi (inc:get "step"))
+        own     (and (= func "incsuf") (inc:on "sufown"))
+        counter (not own))
   (if (not (or (inc:on "t_text") (inc:on "t_mtext") (inc:on "t_block")))
     (progn (princ "\nNo target object type (Text / Mtext / Block) is enabled.") (exit))
   )
   (inc:showcfg)
+  (cond
+    (own)
+    ((= func "incsuf") (setq val (inc:askseed)))
+    ((not (setq val (inc:startval)))
+      (princ "\nThe start value has nothing to increment for the chosen value type.") (exit))
+  )
   (if (= func "incauto")
     (progn
       (princ "\nSelect the objects to number: ")
@@ -805,8 +850,8 @@
     (while (not done)
       (setq r (inc:pick
                 (strcat "\nSelect object"
-                        (cond ((= func "incsel") (strcat " to get \"" val "\""))
-                              ((= func "incadd") (strcat " to get \"" (inc:fmt val) "\""))
+                        (cond ((= func "incadd") (strcat " to get \"" (inc:fmt val) "\""))
+                              (counter (strcat " to get \"" val "\""))
                               ((= step 1) " to increment")
                               (T (strcat " to increment by " (itoa step))))
                         " [Settings/Window/Undo] <exit>: ")
@@ -814,23 +859,29 @@
       (cond
         ((null r) (setq done T))
         ((= r "Settings")
-          (if counter (inc:put "start" val))
+          (if (and counter (/= func "incsuf")) (inc:put "start" val))
           (inc:settings func)
-          (setq step (atoi (inc:get "step")))
-          (if (and counter (not (setq val (inc:startval))))
-            (progn (princ "\nThe start value has nothing to increment.") (exit))
+          (setq step    (atoi (inc:get "step"))
+                own     (and (= func "incsuf") (inc:on "sufown"))
+                counter (not own))
+          (cond
+            (own)
+            ((= func "incsuf") (if (null val) (setq val (inc:askseed))))
+            ((not (setq val (inc:startval)))
+              (princ "\nThe start value has nothing to increment.") (exit))
           )
         )
         ((= r "Window")
           (foreach e (if counter (inc:sort (inc:ssget)) (inc:ssget))
-            (if (or val (not counter)) (inc:do1 e))
+            (if (or val own) (inc:do1 e))
           )
         )
         ((= r "Undo")
-          (if hist
+          (if (setq h (car hist))
             (progn
-              (inc:settext (car (car hist)) (cadr (car hist)))
-              (if counter (setq val (caddr (car hist))))
+              (entmod (car h))
+              (inc:upd (cdr (assoc -1 (car h))))
+              (if counter (setq val (cadr h)))
               (setq hist (cdr hist))
             )
             (princ "\nNothing to undo.")
@@ -841,7 +892,7 @@
       (if (and counter (null val)) (setq done T))
     )
   )
-  (if (and counter val) (progn (inc:put "start" val) (inc:savecfg)))
+  (if (and counter val (/= func "incsuf")) (progn (inc:put "start" val) (inc:savecfg)))
 )
 
 (defun inc:cleanup ()
@@ -963,6 +1014,14 @@
           (inc:put "insmode" (strcase r T)))
       )
       ((= k "Objects")
+        (initget "Yes No")
+        (if (setq r (getkword (strcat "\nCopy layer/color/height/style of the first object [Yes/No] <"
+                                      (if (inc:on "copyprops") "Yes" "No") ">: ")))
+          (inc:put "copyprops" (if (= r "Yes") "1" "0")))
+        (initget "First Own")
+        (if (setq r (getkword (strcat "\nINCSUF continues from [First picked text/Own value of each object] <"
+                                      (if (inc:on "sufown") "Own" "First") ">: ")))
+          (inc:put "sufown" (if (= r "Own") "1" "0")))
         (setq s (strcase (getstring (strcat "\nTarget objects: T=text M=mtext B=block attributes, e.g. TMB <"
                                             (if (inc:on "t_text") "T" "") (if (inc:on "t_mtext") "M" "")
                                             (if (inc:on "t_block") "B" "") ">: "))))
@@ -1079,6 +1138,8 @@
     "        }"
     "        : popup_list { key = \"selblock\"; label = \"Block\"; edit_width = 20; }"
     "        : popup_list { key = \"seltag\";   label = \"Tag\";   edit_width = 20; }"
+    "        : toggle { key = \"copyprops\"; label = \"Copy properties of first object\"; }"
+    "        : toggle { key = \"sufown\"; label = \"INCSUF: each object adds to its own value\"; }"
     "      }"
     "      : boxed_radio_column {"
     "        label = \"Action (INCADD / INCAUTO)\"; key = \"action\";"
@@ -1102,7 +1163,7 @@
 (setq *inc:tilekeys*
   '("digit" "upper" "lower" "hex" "roman" "t_text" "t_mtext" "t_block"
     "start" "step" "prefix" "suffix" "sep" "height" "trot" "scale" "brot"
-    "func" "insmode" "action")
+    "func" "insmode" "action" "copyprops" "sufown")
 )
 
 (defun inc:writedcl (/ fn f)
@@ -1174,6 +1235,8 @@
   (inc:en '("point" "divide" "measure") (member f '("inctxt" "incatt")))
   (inc:en '("t_text" "t_mtext" "t_block") sel)
   (inc:en '("selblock" "seltag") (and sel (= (get_tile "t_block") "1")))
+  (inc:en '("copyprops") sel)
+  (inc:en '("sufown") (= f "incsuf"))
   (inc:en '("a_prefix" "a_suffix" "a_replace") (member f '("incadd" "incauto")))
   (inc:en '("order1" "order2" "coords") (member f '("incsel" "incadd" "incauto")))
   (inc:en '("start") (/= f "incsuf"))
@@ -1271,6 +1334,7 @@
         )
       )
       (unload_dialog id)
+      (vl-catch-all-apply 'vl-file-delete (list dcl))
       (cond
         ((= what 1) (inc:savecfg) T)
         ((= what -1) (setq *inc:cfg* backup) 'nodcl)

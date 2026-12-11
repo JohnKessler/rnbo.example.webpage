@@ -19,7 +19,7 @@ A single AutoLISP file that numbers text and block attributes. It works in **Aut
 | `INCR` | Dialog box. Pick the function and all settings, then press OK to run it |
 | `INCTXT` | Inserts incremented TEXT one point at a time, or along a curve (Divide / Measure) |
 | `INCATT` | Inserts a block and writes the incremented value into an attribute |
-| `INCSUF` | Increments the value at the end of each selected text or attribute by its own value (`A-09` → `A-10`) |
+| `INCSUF` | Pick a starting text (e.g. `Drawing9`). Each text or attribute you pick next gets the following value: `Drawing10`, `Drawing11`… A setting makes each object add the increment to its own value instead (`A-09` → `A-10`) |
 | `INCSEL` | Renumbers: the value inside each selected object is replaced by the running counter and the rest of the text is kept (`V-12 PUMP` → `V-1 PUMP`, `V-2 PUMP`…) |
 | `INCADD` | Adds the counter as a prefix or suffix to each selected object, or replaces its text with it |
 | `INCAUTO` | Select a window of objects. They are sorted by X/Y and numbered in that order |
@@ -29,6 +29,7 @@ Options while a command is running:
 
 - **Settings** opens the dialog (or the command-line settings) without leaving the command.
 - **Undo** reverts the last object and steps the counter back.
+- **Copy properties** (a setting): the layer, colour, height and style of the first object you pick are applied to every object after it.
 - **Window** (selection commands) selects many objects at once. They are numbered in the sort order.
 - **Divide / Measure** (`INCTXT` and `INCATT`) select a line, arc, circle, polyline or spline. The native DIVIDE or MEASURE command works out the points.
 
